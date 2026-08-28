@@ -24,6 +24,51 @@ STATIC_WEB_IMAGE_PREFIXES = ('caddy', 'nginx', 'httpd')
 DEFAULT_WEB_PORT = 8000
 
 
+# Images that are never a project's web front door. Used only to narrow the
+# candidate list offered to the user when name-based detection finds nothing;
+# never to pick a service automatically.
+INFRA_IMAGE_TOKENS = (
+    "postgres", "postgis", "pgvector", "timescale",
+    "mysql", "mariadb", "redis", "valkey", "memcached",
+    "rabbitmq", "elasticsearch", "opensearch", "clickhouse", "mongo",
+    "minio", "mailhog", "mailpit", "localstack",
+)
+
+
+def _looks_like_infra(service_config: Dict[str, Any]) -> bool:
+    image = service_config.get("image")
+    if not isinstance(image, str):
+        return False
+    ref = image.rsplit("/", 1)[-1].lower()
+    return any(token in ref for token in INFRA_IMAGE_TOKENS)
+
+
+def candidate_web_services(user_compose: Dict[str, Any]) -> list[tuple[str, int]]:
+    """Services a human might plausibly mean as the web front door, with a guessed port.
+
+    This does NOT decide anything. ilha's routable-service detection is a name
+    allowlist (WEB_SERVICE_NAMES), so a project whose app service is called
+    ``django``, ``rails``, ``php`` or ``server`` yields no routable service and an
+    unusable overlay. Structural inference cannot safely break the tie either:
+    in a typical Django compose, ``django``, ``migrate``, ``collectstatic``,
+    ``celery_worker`` and ``celery_beat`` all share one image and build context,
+    and guessing ``migrate`` would be worse than not guessing.
+
+    So this returns the plausible options in compose order and lets the caller
+    ask. Infra services (databases, brokers, caches) are filtered out.
+    """
+    services = user_compose.get("services") or {}
+    if not isinstance(services, dict):
+        return []
+    out: list[tuple[str, int]] = []
+    for name, sc in services.items():
+        sc = sc if isinstance(sc, dict) else {}
+        if _looks_like_infra(sc):
+            continue
+        out.append((name, _detect_service_port(sc, service_name=name)))
+    return out
+
+
 def _is_static_web_service(service_config: Dict[str, Any]) -> bool:
     """Return True if the service uses a known static/file-server image."""
     image = service_config.get('image') if isinstance(service_config, dict) else None

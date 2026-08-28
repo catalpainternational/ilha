@@ -15,6 +15,7 @@ from ..utils.logging import log_info, log_success, log_warning, log_error, log_s
 from ..utils.validation import check_prerequisites
 from ..utils.file_utils import (
     prompt_yes_no,
+    prompt_user_input,
     add_to_gitignore,
     add_to_cursorignore,
     add_to_cursorindexignore,
@@ -709,14 +710,81 @@ if 'sqlite3' in DATABASES.get('default', {}).get('ENGINE', ''):
             self._display_manifest(manifest)
 
         if not manifest.web:
-            log_warning(
-                "No web-routable service was detected. Nothing will be reachable via a "
-                "domain until you add a service under `web:` in .ilha/ilha.yml."
+            manifest = self._choose_web_service(
+                manifest, user_compose, non_interactive=non_interactive
             )
-            if not non_interactive:
-                if not prompt_yes_no("Continue setup with no routable service?", default=False):
-                    log_info("Setup stopped. Edit .ilha/ilha.yml `web:` and re-run `ilha setup`.")
-                    return None
+        return manifest
+
+    def _choose_web_service(self, manifest, user_compose, non_interactive: bool):
+        """Offer the plausible web services when detection found none.
+
+        Routable-service detection is a name allowlist (WEB_SERVICE_NAMES), so a
+        project whose app service is named ``django``/``rails``/``php``/``server``
+        gets `web: []` and an overlay with no Caddy labels — nothing is reachable.
+        The old behaviour was to warn and ask "continue with no routable service?",
+        a question whose only useful answer is no.
+
+        Setup is already interactive here, so ask the answerable question instead:
+        which of these services is the web front door? Returns the manifest
+        (possibly updated), or None if the user chose to stop.
+        """
+        from ..config.manifest import WebService, write_manifest
+        from ..utils.caddy_config import WEB_SERVICE_NAMES, candidate_web_services
+
+        candidates = candidate_web_services(user_compose)
+
+        if not candidates:
+            log_warning(
+                "No web-routable service was detected, and no candidate services were "
+                "found in your compose. Nothing will be reachable via a domain until "
+                "you add a service under `web:` in .ilha/ilha.yml."
+            )
+            if not non_interactive and not prompt_yes_no(
+                "Continue setup with no routable service?", default=False
+            ):
+                log_info("Setup stopped. Edit .ilha/ilha.yml `web:` and re-run `ilha setup`.")
+                return None
+            return manifest
+
+        if non_interactive:
+            names = ", ".join(name for name, _ in candidates)
+            log_warning(
+                "No web-routable service was detected (ilha matches service names: "
+                f"{', '.join(WEB_SERVICE_NAMES)}). Candidates in your compose: {names}. "
+                "Nothing will be reachable via a domain until you set `web:` in "
+                ".ilha/ilha.yml, or re-run `ilha setup` interactively to pick one."
+            )
+            return manifest
+
+        log_warning(
+            "No web-routable service was detected — ilha matches service names "
+            f"({', '.join(WEB_SERVICE_NAMES)}), and none of yours match."
+        )
+        log_info("Which service should be reachable via the browser?")
+        for i, (name, port) in enumerate(candidates, 1):
+            log_info(f"  {i}) {name} (port {port})")
+        log_info("  s) skip — leave routing unconfigured")
+
+        answer = prompt_user_input(
+            f"Select a web service [1-{len(candidates)}, or s]", default="1"
+        ).strip().lower()
+
+        if answer in ("s", "skip"):
+            log_info("Skipped. Set `web:` in .ilha/ilha.yml to enable routing.")
+            return manifest
+
+        try:
+            choice = int(answer)
+        except ValueError:
+            choice = 0
+        if not 1 <= choice <= len(candidates):
+            log_warning(f"'{answer}' is not one of the options; leaving routing unconfigured.")
+            return manifest
+
+        name, port = candidates[choice - 1]
+        manifest.web = [WebService(service=name, port=port)]
+        write_manifest(self.project_root, manifest)
+        log_success(f"Routing {name}:{port} -> the worktree domain (saved to .ilha/ilha.yml)")
         return manifest
 
     def _display_manifest(self, manifest) -> None:
