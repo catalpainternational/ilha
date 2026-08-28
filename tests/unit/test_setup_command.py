@@ -209,3 +209,61 @@ def test_setup_refreshes_overlay_from_edited_manifest(setup_manager, mock_prompt
     labels = overlay["services"]["server"]["labels"]
     assert labels["caddy.proxy.reverse_proxy"].endswith("-server:3000")
     assert load_manifest(setup_manager.project_root).web[0].service == "server"
+
+
+def test_manifest_survives_config_overwrite_prompt(setup_manager, mock_prompts):
+    """A hand-edited .ilha/ilha.yml must survive answering "yes" to the prompt that
+    offers to overwrite config.yml and env.ilha.
+
+    Regression: `force_overwrite` (answered by that prompt, which names only
+    config.yml and env.ilha) was passed as `force=` into `_ratify_manifest`,
+    so saying yes silently re-derived the manifest from detection and threw away
+    hand-written `web:` / `volumes:` entries. Only `--force` may reset the manifest.
+    """
+    write_compose(
+        setup_manager.project_root,
+        {
+            "services": {
+                # Deliberately named so ilha's name-based detection does NOT
+                # classify it as routable — this is why the user hand-edits.
+                "django": {"image": "app:latest"},
+                "db": {"image": "postgres:16"},
+            }
+        },
+    )
+    assert setup_manager.setup_project(non_interactive=True) is True
+
+    manifest_path = setup_manager.ilha_dir / "ilha.yml"
+    data = yaml.safe_load(manifest_path.read_text())
+    assert data["web"] == [], "precondition: detection finds no routable service"
+    data["web"] = [{"service": "django", "port": 8000}]
+    manifest_path.write_text(yaml.safe_dump(data))
+
+    # Interactive re-run, answering YES to every prompt — including the
+    # "Overwrite existing .ilha config (config.yml) and env override (env.ilha)?" one.
+    with patch("ilha.commands.setup.prompt_yes_no", return_value=True):
+        assert setup_manager.setup_project(non_interactive=False) is True
+
+    after = yaml.safe_load(manifest_path.read_text())
+    assert [(w["service"], w["port"]) for w in after["web"]] == [("django", 8000)], (
+        "hand-edited manifest was clobbered by the config.yml/env.ilha overwrite answer"
+    )
+
+
+def test_force_still_rederives_manifest(setup_manager, mock_prompts):
+    """--force remains the documented escape hatch that resets the manifest."""
+    write_compose(
+        setup_manager.project_root,
+        {"services": {"django": {"image": "app:latest"}, "db": {"image": "postgres:16"}}},
+    )
+    assert setup_manager.setup_project(non_interactive=True) is True
+
+    manifest_path = setup_manager.ilha_dir / "ilha.yml"
+    data = yaml.safe_load(manifest_path.read_text())
+    data["web"] = [{"service": "django", "port": 8000}]
+    manifest_path.write_text(yaml.safe_dump(data))
+
+    assert setup_manager.setup_project(non_interactive=True, force=True) is True
+
+    after = yaml.safe_load(manifest_path.read_text())
+    assert after["web"] == [], "--force must re-derive the manifest from detection"

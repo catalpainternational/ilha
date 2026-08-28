@@ -225,8 +225,12 @@ class SetupManager:
         # authority for which services are web-routable (and their port), the db,
         # and the volumes to clone. Detection proposes it; the user ratifies/edits
         # it; the overlay is generated from it (no silent per-command heuristics).
+        # NOTE: pass the CLI `force`, not `force_overwrite`. `force_overwrite` is
+        # answered by a prompt that names config.yml and env.ilha specifically;
+        # letting it also re-derive the manifest silently discards hand-edited
+        # `web:`/`volumes:` entries in .ilha/ilha.yml. Only --force resets those.
         manifest = self._ratify_manifest(
-            compose_file, project_name, force=force_overwrite, non_interactive=non_interactive
+            compose_file, project_name, force=force, non_interactive=non_interactive
         )
         if manifest is None:
             # No routable service and the user declined to proceed.
