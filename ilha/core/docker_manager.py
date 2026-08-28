@@ -594,10 +594,12 @@ class DockerManager:
         # Inspect the user's docker-compose.yml — it's authoritative for
         # service shape (volumes, image, etc.). The ilha overlay only adds
         # deltas, so reading the base is the right source for volume listing.
-        compose_file = worktree_path / "docker-compose.yml"
+        from ..utils.path_utils import find_base_compose
 
-        if not compose_file.exists():
-            log_error(f"No docker-compose.yml found for worktree '{branch_name}'")
+        compose_file = find_base_compose(worktree_path)
+
+        if compose_file is None:
+            log_error(f"No compose file found for worktree '{branch_name}'")
             return []
 
         try:

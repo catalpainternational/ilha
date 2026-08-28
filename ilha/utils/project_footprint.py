@@ -390,9 +390,10 @@ def _candidate_compose_files(worktree_path: Path) -> List[Path]:
     (Postgres? static caddy?). The ilha overlay is consulted as a fallback
     so tests that drop only the overlay still detect a footprint.
     """
+    from .file_utils import COMPOSE_BASE_NAMES
+
     return [
-        worktree_path / "docker-compose.yml",
-        worktree_path / "compose.yml",
+        *(worktree_path / name for name in COMPOSE_BASE_NAMES),
         worktree_path / ".ilha" / "docker-compose.overlay.yml",
     ]
 

@@ -232,16 +232,21 @@ def add_to_cursorindexignore(project_root: Path, entry: str) -> bool:
     return _add_to_ignore_file(project_root / ".cursorindexignore", entry, ".cursorindexignore")
 
 
+# Every filename the Compose Specification accepts for a project's base compose,
+# in the priority order ilha resolves them. Single source of truth: setup, the
+# runtime compose invocation, footprint detection and volume discovery all read
+# this list, so a project using any legal spelling behaves identically everywhere.
+COMPOSE_BASE_NAMES: tuple[str, ...] = (
+    'compose.yml',
+    'compose.yaml',
+    'docker-compose.yml',
+    'docker-compose.yaml',
+)
+
+
 def find_compose_files(project_root: Path) -> list[Path]:
     """Find all compose files in priority order."""
-    # Check in order: compose.yml, compose.yaml, docker-compose.yml, docker-compose.yaml
-    candidates = [
-        'compose.yml',
-        'compose.yaml', 
-        'docker-compose.yml',
-        'docker-compose.yaml'
-    ]
-    return [project_root / name for name in candidates if (project_root / name).exists()]
+    return [project_root / name for name in COMPOSE_BASE_NAMES if (project_root / name).exists()]
 
 
 def prompt_compose_file_choice(compose_files: list[Path]) -> Optional[Path]:

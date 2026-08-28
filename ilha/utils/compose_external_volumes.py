@@ -178,8 +178,10 @@ def resolve_compose_project_name(
     if branch_name not in {"main", "master"}:
         return convention
 
+    from .file_utils import COMPOSE_BASE_NAMES
+
     compose_files = [
-        project_root / "docker-compose.yml",
+        *(project_root / name for name in COMPOSE_BASE_NAMES),
         project_root / ".ilha" / "docker-compose.overlay.yml",
     ]
     bare_env = {"COMPOSE_PROJECT_NAME": sanitized_project_name}

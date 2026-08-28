@@ -12,6 +12,7 @@ import yaml
 from ..core.git_manager import GitManager
 from ..utils.logging import log_error
 from ..config.settings import get_project_root
+from .path_utils import find_base_compose
 
 
 def parse_container_selection(
@@ -83,11 +84,11 @@ def parse_container_selection(
         
         # The user's docker-compose.yml is authoritative for service names
         # in the overlay model.
-        compose_file = worktree_path / "docker-compose.yml"
+        compose_file = find_base_compose(worktree_path)
 
-        if not compose_file.exists():
+        if compose_file is None:
             raise ValueError(
-                f"No docker-compose.yml found for worktree '{worktree_name}'"
+                f"No compose file found for worktree '{worktree_name}'"
             )
 
         try:
@@ -154,10 +155,10 @@ def validate_container_selections(
         if not worktree_path:
             raise ValueError(f"Could not find worktree path for '{worktree_name}'")
         
-        compose_file = worktree_path / "docker-compose.yml"
+        compose_file = find_base_compose(worktree_path)
 
-        if not compose_file.exists():
-            raise ValueError(f"No docker-compose.yml found for worktree '{worktree_name}'")
+        if compose_file is None:
+            raise ValueError(f"No compose file found for worktree '{worktree_name}'")
 
         try:
             with open(compose_file) as f:

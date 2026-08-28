@@ -22,21 +22,47 @@ def get_compose_overlay_path(worktree_path: Optional[Path] = None) -> Path:
     return worktree_path / ".ilha" / "docker-compose.overlay.yml"
 
 
+def find_base_compose(directory: Optional[Path] = None) -> Optional[Path]:
+    """Return the user's base compose file in ``directory``, or None.
+
+    Accepts every name the Compose Specification defines — ``compose.yml``,
+    ``compose.yaml``, ``docker-compose.yml``, ``docker-compose.yaml`` — in
+    ``find_compose_files``' priority order, which is the single candidate list
+    ``ilha setup`` already uses to discover the project's compose.
+
+    This exists because setup discovered ``compose.yaml`` happily while every
+    runtime path hardcoded ``docker-compose.yml``, so a project using the
+    modern (preferred) spelling would set up fine and then fail on every
+    subsequent command.
+
+    Note this resolves the *user's* compose only. Paths ilha itself writes
+    (deploy dirs, worker bundles) keep their fixed ``docker-compose.yml``
+    name — ilha owns those directories, so there is nothing to discover.
+    """
+    from .file_utils import find_compose_files
+
+    if directory is None:
+        directory = Path.cwd()
+    candidates = find_compose_files(directory)
+    return candidates[0] if candidates else None
+
+
 def compose_files_for_invocation(
     worktree_path: Optional[Path] = None,
 ) -> Tuple[Optional[Path], Optional[Path]]:
     """Return ``(base_compose, overlay_compose)`` for ``docker compose -f ... -f ...``.
 
-    The base is the user's own ``docker-compose.yml`` at the worktree root.
+    The base is the user's own compose file at the worktree root, under any of
+    the names the Compose Specification allows (see ``find_base_compose``).
     The overlay is ``.ilha/docker-compose.overlay.yml``. Either may be None
     if missing — callers decide how to react. The standard local/deploy path
     is to require both: base is the user's truth; overlay is ilha's deltas.
     """
     if worktree_path is None:
         worktree_path = Path.cwd()
-    base = worktree_path / "docker-compose.yml"
+    base = find_base_compose(worktree_path)
     overlay = worktree_path / ".ilha" / "docker-compose.overlay.yml"
-    return (base if base.exists() else None, overlay if overlay.exists() else None)
+    return (base, overlay if overlay.exists() else None)
 
 
 def get_worktree_branch_name(worktree_path: Optional[Path] = None) -> Optional[str]:
