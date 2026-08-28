@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Iterable, List, TypeVar
+import re
+from typing import Any, Iterable, List, Set, TypeVar
 
 import yaml
 
@@ -61,3 +62,29 @@ def register_compose_yaml_tags() -> None:
 
 
 register_compose_yaml_tags()
+
+
+# ``${NAME:-default}`` and ``${NAME-default}`` both make compose substitute a
+# fallback when NAME is unset. ``${NAME}`` and ``${NAME:?err}`` do not, so they
+# are deliberately excluded.
+_VAR_WITH_DEFAULT = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):?-")
+
+
+def compose_vars_with_defaults(node: Any) -> Set[str]:
+    """Names of env vars the compose file itself supplies a default for.
+
+    Walks the parsed compose recursively. Used so validation does not report a
+    variable as a blocking error when compose will substitute a value for it
+    anyway — relying on compose-level defaults is a legitimate pattern.
+    """
+    found: Set[str] = set()
+    if isinstance(node, str):
+        found.update(_VAR_WITH_DEFAULT.findall(node))
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            found |= compose_vars_with_defaults(key)
+            found |= compose_vars_with_defaults(value)
+    elif isinstance(node, (list, tuple)):
+        for item in node:
+            found |= compose_vars_with_defaults(item)
+    return found

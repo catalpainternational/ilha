@@ -179,9 +179,14 @@ def _check_env(ctx: WorktreeCheckContext) -> List[CheckResult]:
             )
         ]
     from ..config.env_schema import validate_env
+    from ..utils.compose_yaml import compose_vars_with_defaults
+
+    # A var the compose file defaults (``${POSTGRES_USER:-postgres}``) is not a
+    # blocking error when absent from .env — compose fills it in.
+    compose_defaults = compose_vars_with_defaults(ctx.base_compose or {})
 
     results: List[CheckResult] = []
-    for issue in validate_env(ctx.merged_env, ctx.footprint):
+    for issue in validate_env(ctx.merged_env, ctx.footprint, compose_defaults):
         results.append(
             CheckResult(
                 f"env.{issue.key.lower()}",

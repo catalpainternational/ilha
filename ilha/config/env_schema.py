@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Protocol
+from typing import Callable, Dict, List, Optional, Protocol, Set
 
 from .settings import INSECURE_DEFAULT_SECRET_KEY, generate_secret_key
 
@@ -142,19 +142,43 @@ def generate_default_app_env(footprint: _Footprint) -> Dict[str, str]:
     return out
 
 
-def validate_env(merged: Dict[str, str], footprint: _Footprint) -> List[EnvIssue]:
+def validate_env(
+    merged: Dict[str, str],
+    footprint: _Footprint,
+    compose_defaults: Optional[Set[str]] = None,
+) -> List[EnvIssue]:
     """Return structured issues for a *merged* environment (pure; no I/O).
 
     Errors: a required var is missing/blank, or a var holds a forbidden value
     (e.g. the public insecure SECRET_KEY). This is the seam a preflight/doctor
     gate consumes.
+
+    ``compose_defaults`` names variables the project's compose already supplies a
+    fallback for (``${POSTGRES_USER:-postgres}``). Such a variable is not an error
+    when absent from the env files — compose will substitute the default and the
+    stack starts fine — so it is reported as a warning instead. Without this,
+    every project that relies on compose-level defaults (a common and legitimate
+    pattern) is told it has blocking configuration errors that it does not have.
     """
+    compose_defaults = compose_defaults or set()
     issues: List[EnvIssue] = []
     for spec in ENV_SCHEMA:
         value = merged.get(spec.name)
         required = spec.required_when(footprint)
 
         if required and (value is None or value == ""):
+            if spec.name in compose_defaults:
+                issues.append(
+                    EnvIssue(
+                        key=spec.name,
+                        severity="warning",
+                        message=(
+                            f"{spec.name} is not set in your env files; compose supplies a "
+                            "default for it. Set it explicitly to pin the value."
+                        ),
+                    )
+                )
+                continue
             issues.append(
                 EnvIssue(
                     key=spec.name,
