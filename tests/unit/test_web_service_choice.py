@@ -122,3 +122,57 @@ def test_existing_name_based_detection_is_unchanged(tmp_path):
         assert manager.setup_project(non_interactive=False) is True
 
     assert [w["service"] for w in read_manifest(root)["web"]] == ["web"]
+
+
+def test_infra_excluded_by_name_when_image_is_templated():
+    """A db service whose image is a templated registry ref must still be filtered.
+
+    Real case: `image: ${STACK_IMAGE_REGISTRY:-ghcr.io/org}/proj-db:${TAG:-latest}`
+    contains no recognisable 'postgres' token, so image sniffing alone offered the
+    database as a candidate web service.
+    """
+    compose = {
+        "services": {
+            "db": {"image": "${STACK_IMAGE_REGISTRY:-ghcr.io/org}/proj-db:${TAG:-latest}"},
+            "django": {"image": "app:latest"},
+        }
+    }
+    names = [n for n, _ in candidate_web_services(compose)]
+    assert names == ["django"]
+
+
+def test_explicit_exclude_is_honoured():
+    compose = {"services": {"api_gateway": {"image": "x"}, "django": {"image": "y"}}}
+    names = [n for n, _ in candidate_web_services(compose, exclude=("api_gateway",))]
+    assert names == ["django"]
+
+
+def test_exclude_tolerates_none():
+    """setup passes the footprint's db service, which may be None."""
+    compose = {"services": {"django": {"image": "y"}}}
+    assert [n for n, _ in candidate_web_services(compose, exclude=(None,))] == ["django"]
+
+
+@pytest.mark.parametrize("restart_value", ["no", False])
+def test_one_shot_services_are_not_offered(restart_value):
+    """`restart: no` is the author declaring a run-once service.
+
+    Unquoted `restart: no` parses as the boolean False, so both spellings count.
+    """
+    compose = {
+        "services": {
+            "django": {"image": "app"},
+            "migrate": {"image": "app", "restart": restart_value},
+        }
+    }
+    assert [n for n, _ in candidate_web_services(compose)] == ["django"]
+
+
+def test_long_running_services_are_still_offered():
+    compose = {
+        "services": {
+            "django": {"image": "app", "restart": "unless-stopped"},
+            "worker": {"image": "app", "restart": "always"},
+        }
+    }
+    assert [n for n, _ in candidate_web_services(compose)] == ["django", "worker"]

@@ -731,7 +731,9 @@ if 'sqlite3' in DATABASES.get('default', {}).get('ENGINE', ''):
         from ..config.manifest import WebService, write_manifest
         from ..utils.caddy_config import WEB_SERVICE_NAMES, candidate_web_services
 
-        candidates = candidate_web_services(user_compose)
+        # The footprint already identified the db service; never offer it.
+        db_service = getattr(getattr(manifest, "db", None), "service", None)
+        candidates = candidate_web_services(user_compose, exclude=(db_service,))
 
         if not candidates:
             log_warning(

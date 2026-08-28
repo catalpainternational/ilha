@@ -5,7 +5,7 @@ This module provides a single source of truth for Caddy label and network
 configuration logic, used by SetupManager, EnvironmentManager, and PackageManager.
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, Iterable, List
 
 from ..utils.deploy_hosts import normalize_deploy_host
 from ..utils.logging import log_info, log_warning
@@ -35,7 +35,31 @@ INFRA_IMAGE_TOKENS = (
 )
 
 
-def _looks_like_infra(service_config: Dict[str, Any]) -> bool:
+# Service *names* that conventionally denote infrastructure. Checked in addition
+# to the image, because an image reference is often templated
+# (``${REGISTRY}/myproject-db:${TAG}``) and carries no recognisable token.
+INFRA_SERVICE_NAMES = (
+    "db", "database", "postgres", "postgresql", "mysql", "mariadb",
+    "redis", "valkey", "cache", "memcached",
+    "broker", "rabbitmq", "mq", "elasticsearch", "opensearch", "search",
+)
+
+
+def _is_one_shot(service_config: Dict[str, Any]) -> bool:
+    """True when the compose author declared the service as run-once.
+
+    ``restart: "no"`` is the project's own statement that the service exits and
+    stays exited (migrations, collectstatic). Such a service cannot be a web
+    front door. Note unquoted ``restart: no`` parses as the boolean False, so
+    both spellings are handled.
+    """
+    restart = service_config.get("restart")
+    return restart is False or (isinstance(restart, str) and restart.strip().lower() == "no")
+
+
+def _looks_like_infra(service_name: str, service_config: Dict[str, Any]) -> bool:
+    if service_name.lower() in INFRA_SERVICE_NAMES:
+        return True
     image = service_config.get("image")
     if not isinstance(image, str):
         return False
@@ -43,7 +67,9 @@ def _looks_like_infra(service_config: Dict[str, Any]) -> bool:
     return any(token in ref for token in INFRA_IMAGE_TOKENS)
 
 
-def candidate_web_services(user_compose: Dict[str, Any]) -> list[tuple[str, int]]:
+def candidate_web_services(
+    user_compose: Dict[str, Any], exclude: Iterable[str] = ()
+) -> list[tuple[str, int]]:
     """Services a human might plausibly mean as the web front door, with a guessed port.
 
     This does NOT decide anything. ilha's routable-service detection is a name
@@ -60,10 +86,11 @@ def candidate_web_services(user_compose: Dict[str, Any]) -> list[tuple[str, int]
     services = user_compose.get("services") or {}
     if not isinstance(services, dict):
         return []
+    excluded = {name for name in exclude if name}
     out: list[tuple[str, int]] = []
     for name, sc in services.items():
         sc = sc if isinstance(sc, dict) else {}
-        if _looks_like_infra(sc):
+        if name in excluded or _looks_like_infra(name, sc) or _is_one_shot(sc):
             continue
         out.append((name, _detect_service_port(sc, service_name=name)))
     return out
