@@ -487,8 +487,10 @@ class WorktreeOrchestrator:
         env_file = worktree_path / ".ilha" / "env.ilha"
         main_env_file = worktree_path / ".env"
 
-        # Patch older worktrees that predate per-worktree subnets.
+        # Patch older worktrees that predate per-worktree subnets, and one
+        # whose env.ilha was generated for the branch it used to be on.
         self.env_manager.ensure_worktree_env_has_subnet_vars(worktree_path, resolved_branch_name)
+        self.env_manager.ensure_worktree_env_matches_branch(worktree_path, resolved_branch_name)
 
         if not env_file.exists() or not main_env_file.exists():
             # Try to create missing environment files

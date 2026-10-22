@@ -442,6 +442,62 @@ class EnvironmentManager:
         except Exception as exc:
             log_warning(f"Could not ensure subnet vars in {env_file}: {exc}")
 
+    #: The env.ilha values that follow the branch, re-pointed when a checkout
+    #: changes branch. Subnets are left out: networks already exist on the
+    #: old ones, and they only need to differ from other worktrees'.
+    BRANCH_DERIVED_KEYS = ("COMPOSE_PROJECT_NAME", "SITE_DOMAIN", "ALLOWED_HOSTS", "CSRF_TRUSTED_ORIGINS")
+
+    def ensure_worktree_env_matches_branch(self, worktree_path: Path, branch_name: str) -> None:
+        """Re-point env.ilha at ``branch_name`` if it was generated for another.
+
+        env.ilha is written once, so a checkout that later changes branch —
+        the project root moving from a feature branch to master — keeps the
+        old branch's values. ``up`` passes COMPOSE_PROJECT_NAME itself, so the
+        containers and volumes are right, but SITE_DOMAIN is read from the
+        file: Caddy routes the old branch's domain while ``list`` and ``up``
+        print the new one, which answers nothing.
+
+        Only values still at the old branch's generated defaults are replaced.
+        A domain set with ``--domain``, or a value edited by hand, is kept.
+        """
+        env_file = worktree_path / ".ilha" / "env.ilha"
+        if not env_file.exists():
+            return
+        try:
+            from ..utils.env_loader import parse_env_content, upsert_env_vars
+
+            content = env_file.read_text()
+            header = content.splitlines()[0] if content else ""
+            prefix = "# ilha environment configuration for "
+            if not header.startswith(prefix):
+                return
+            written_for = header[len(prefix):].strip()
+            if not written_for or written_for == branch_name:
+                return
+
+            existing = parse_env_content(content)
+            old = parse_env_content(generate_env_compose_content(written_for, project_root=self.project_root))
+            new = parse_env_content(generate_env_compose_content(branch_name, project_root=self.project_root))
+            updates = {
+                key: new[key] for key in self.BRANCH_DERIVED_KEYS
+                if key in new and key in old and existing.get(key) == old[key]
+            }
+            if "SITE_DOMAIN" not in updates:
+                log_warning(
+                    f"{env_file} was written for '{written_for}' but its SITE_DOMAIN was changed by hand; "
+                    f"left as it is. Remove the file and run `ilha up` to regenerate it for '{branch_name}'."
+                )
+                return
+
+            upsert_env_vars(env_file, updates)
+            env_file.write_text(env_file.read_text().replace(header, f"{prefix}{branch_name}", 1))
+            log_info(
+                f"env.ilha was written for '{written_for}'; re-pointed at '{branch_name}' "
+                f"({updates['SITE_DOMAIN']})"
+            )
+        except Exception as exc:
+            log_warning(f"Could not re-point {env_file} at '{branch_name}': {exc}")
+
     def get_access_url(self, branch_name: str) -> str:
         """Get the preferred access URL for a worktree.
 
