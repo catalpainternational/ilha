@@ -13,7 +13,19 @@
     # rewrite the global proxy config (redirect/MITM every hosted domain).
     # The route monitor reaches it via 127.0.0.1 by sharing this container's
     # network namespace (network_mode: service:caddy in docker-compose).
-    admin localhost:2019
+    admin localhost:2019 {
+        # The route monitor shares this container's network namespace and calls
+        # the API over 127.0.0.1, so that Host has to be allowed as well as the
+        # name. Without it every push is refused with
+        # `403 host not allowed: 127.0.0.1:2019`, and since the monitor is the
+        # only thing that ever adds a worktree route, every *.localhost domain
+        # answers with the "no worktree found" default instead of the app.
+        # Full URLs: bare hosts don't match Caddy's Host check and //-prefixes
+        # get URL-escaped by the Caddyfile adapter (measured Sep 2026, Caddy
+        # 2.11 — monitor pushes 403'd with both), matching the admin API's
+        # origin comparison. Mirrors the monitor's own pushed config.
+        origins http://localhost:2019 http://127.0.0.1:2019
+    }
 }
 
 # Default route for unknown domains

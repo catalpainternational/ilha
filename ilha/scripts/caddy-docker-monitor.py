@@ -199,7 +199,12 @@ class CaddyDockerMonitor:
                 # Caddyfile (admin localhost:2019), or a load would re-open it.
                 "listen": "localhost:2019",
                 "enforce_origin": False,
-                "origins": ["//localhost:2019"]
+                # Full URLs: Caddy matches Host against parsed origin hosts,
+                # and "//host" (no "://") is kept literal — "//127.0.0.1:2019"
+                # never equals "127.0.0.1:2019", so every push after the first
+                # locked the monitor out with 403 (measured Sep 2026, Caddy
+                # 2.11). Mirrors the static Caddyfile.ilha origins.
+                "origins": ["http://localhost:2019", "http://127.0.0.1:2019"]
             },
             "apps": {
                 "http": {

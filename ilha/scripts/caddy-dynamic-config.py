@@ -258,7 +258,7 @@ class CaddyDynamicConfig:
                 # pushed on every reload.
                 "listen": "localhost:2019",
                 "enforce_origin": False,
-                "origins": ["//localhost:2019"]
+                "origins": ["http://localhost:2019", "http://127.0.0.1:2019"]  # full URLs, as in caddy-docker-monitor.py
             },
             "apps": {
                 "http": {
