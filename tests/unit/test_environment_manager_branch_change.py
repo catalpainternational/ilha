@@ -85,3 +85,20 @@ def test_a_file_without_ilhas_header_is_not_guessed_at(tmp_path):
     EnvironmentManager(project_root=tmp_path).ensure_worktree_env_matches_branch(tmp_path, "master")
 
     assert env_file.read_text() == "SITE_DOMAIN=whatever.localhost\n"
+
+
+def test_a_generated_list_with_an_entry_added_still_moves(tmp_path):
+    # Seen on pivot: one container name appended to the generated ALLOWED_HOSTS
+    # kept the whole list at the old branch, and Django refused the new domain.
+    env_file = _worktree(tmp_path, "feature", has_django=True)
+    hosts = _env(env_file)["ALLOWED_HOSTS"]
+    upsert_env_vars(env_file, {"ALLOWED_HOSTS": hosts.replace(",web", ",extra-web,web")})
+    django = partial(generate_env_compose_content, has_django=True)
+
+    with patch("ilha.core.environment_manager.generate_env_compose_content", django):
+        EnvironmentManager(project_root=tmp_path).ensure_worktree_env_matches_branch(tmp_path, "master")
+
+    after = _env(env_file)["ALLOWED_HOSTS"].split(",")
+    assert after[-1] == "extra-web"
+    assert after[:-1] == parse_env_content(django("master", project_root=tmp_path))["ALLOWED_HOSTS"].split(",")
+    assert not any("feature" in h for h in after)

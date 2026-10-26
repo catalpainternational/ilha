@@ -447,6 +447,29 @@ class EnvironmentManager:
     #: old ones, and they only need to differ from other worktrees'.
     BRANCH_DERIVED_KEYS = ("COMPOSE_PROJECT_NAME", "SITE_DOMAIN", "ALLOWED_HOSTS", "CSRF_TRUSTED_ORIGINS")
 
+    @staticmethod
+    def _repoint_value(current: str, old: str, new: str) -> Optional[str]:
+        """``current`` moved from the old branch's default to the new one's, or None to keep it.
+
+        A scalar moves only while it is still the old default. A comma list —
+        ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS — also moves when something was
+        added to it: every old generated entry still there means the list was
+        extended, not replaced, so the old branch's entries are swapped for the
+        new branch's and the additions kept. Treating the whole list as one
+        value kept the old branch's host in ALLOWED_HOSTS over one extra entry,
+        and Django refused the domain the file had just been re-pointed to.
+        """
+        if current == old:
+            return new
+        if "," not in old:
+            return None
+        entries = current.split(",")
+        old_entries, new_entries = old.split(","), new.split(",")
+        if not set(old_entries) <= set(entries):
+            return None
+        added = [e for e in entries if e not in old_entries and e not in new_entries]
+        return ",".join(new_entries + added)
+
     def ensure_worktree_env_matches_branch(self, worktree_path: Path, branch_name: str) -> None:
         """Re-point env.ilha at ``branch_name`` if it was generated for another.
 
@@ -478,10 +501,13 @@ class EnvironmentManager:
             existing = parse_env_content(content)
             old = parse_env_content(generate_env_compose_content(written_for, project_root=self.project_root))
             new = parse_env_content(generate_env_compose_content(branch_name, project_root=self.project_root))
-            updates = {
-                key: new[key] for key in self.BRANCH_DERIVED_KEYS
-                if key in new and key in old and existing.get(key) == old[key]
-            }
+            updates = {}
+            for key in self.BRANCH_DERIVED_KEYS:
+                if key not in new or key not in old or key not in existing:
+                    continue
+                repointed = self._repoint_value(existing[key], old[key], new[key])
+                if repointed is not None:
+                    updates[key] = repointed
             if "SITE_DOMAIN" not in updates:
                 log_warning(
                     f"{env_file} was written for '{written_for}' but its SITE_DOMAIN was changed by hand; "
