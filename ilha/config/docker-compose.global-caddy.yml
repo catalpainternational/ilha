@@ -5,8 +5,15 @@
 services:
   # Docker socket proxy — exposes only read-only container/network APIs.
   # caddy-monitor talks to this instead of mounting the raw Docker socket.
+  #
+  # It is on a network of its own (ilha_docker_socket), which only Caddy joins.
+  # "Read-only" still means every container's full configuration, environment
+  # included: on ilha_caddy_proxy, where every routed app container sits, any
+  # app could read every other container's secrets from it.
+  #
+  # Pinned by digest: the `latest` tag of this image is its nightly build.
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy@sha256:2f1c79c16e1fb537eefaa200fb0a849a2c0356b73222f94cde252fa9de8dcfc4
     container_name: ilha_docker_socket_proxy
     environment:
       CONTAINERS: 1
@@ -16,7 +23,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
-      - ilha_caddy_proxy
+      - ilha_docker_socket
     restart: unless-stopped
 
   caddy:
@@ -42,6 +49,12 @@ services:
       - {CADDYFILE_PATH}:/etc/caddy/Caddyfile
     networks:
       - ilha_caddy_proxy
+      # For caddy-monitor, which shares this network namespace: the only way
+      # to the socket proxy.
+      - ilha_docker_socket
+    # Like the two services beside it: without this a host reboot brought the
+    # monitor and the socket proxy back, and not the proxy they serve.
+    restart: unless-stopped
 
   caddy-monitor:
     image: python:3.11-slim
@@ -49,7 +62,7 @@ services:
     # Share Caddy's network namespace so the monitor reaches the loopback-bound
     # admin API at 127.0.0.1:2019 — no admin port is exposed on the proxy network.
     # (network_mode is mutually exclusive with `networks:`; DNS for
-    # docker-socket-proxy still resolves via Caddy's ilha_caddy_proxy membership.)
+    # docker-socket-proxy resolves via Caddy's ilha_docker_socket membership.)
     network_mode: "service:caddy"
     environment:
       USE_STAGING_CERTIFICATES: ${USE_STAGING_CERTIFICATES:-}
@@ -78,3 +91,7 @@ volumes:
 networks:
   ilha_caddy_proxy:
     external: true
+  # No route out and no app containers: the socket proxy, and Caddy for its monitor.
+  ilha_docker_socket:
+    name: ilha_docker_socket
+    internal: true
